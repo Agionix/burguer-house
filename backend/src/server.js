@@ -1,5 +1,6 @@
 import "dotenv/config";
 
+import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import express from "express";
@@ -13,6 +14,7 @@ import productRoutes from "./routes/productRoutes.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const frontendDistPath = path.resolve(__dirname, "../../frontend/dist");
+const frontendIndexPath = path.join(frontendDistPath, "index.html");
 
 const app = express();
 
@@ -103,13 +105,26 @@ app.use((err, req, res, next) => {
   });
 });
 
-app.use(express.static(frontendDistPath));
+if (fs.existsSync(frontendIndexPath)) {
+  app.use(express.static(frontendDistPath));
 
-app.get("*", (req, res) => {
-  res.sendFile(path.join(frontendDistPath, "index.html"));
-});
+  app.get("*", (req, res) => {
+    res.sendFile(frontendIndexPath);
+  });
+} else {
+  app.get("/", (req, res) => {
+    res.json({
+      message: "API Burger House funcionando!"
+    });
+  });
+}
 
-const PORT = 3000;
+const isExternalPaaS = Boolean(
+  process.env.RAILWAY_ENVIRONMENT ||
+  process.env.RAILWAY_PROJECT_ID ||
+  process.env.RENDER
+);
+const PORT = isExternalPaaS ? (process.env.PORT || 3000) : 3000;
 
 connectDatabase().finally(() => {
   app.listen(PORT, "0.0.0.0", () => {
