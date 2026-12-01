@@ -2,16 +2,32 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { authenticateToken } from "../middleware/auth.js";
+import { getJwtSecret } from "../config/jwt.js";
 
 const router = Router();
 
-router.post("/login", async (req, res) => {
+router.get("/me", authenticateToken, (req, res) => {
+  res.json({
+    user: {
+      userId: req.user.userId,
+      email: req.user.email
+    }
+  });
+});
+
+router.post("/login", async (req, res, next) => {
 
   try {
 
-    const { email, password } = req.body;
+    const { email, password } = req.body ?? {};
 
-    if (!email || !password) {
+    if (
+      typeof email !== "string" ||
+      typeof password !== "string" ||
+      !email.trim() ||
+      !password
+    ) {
       return res.status(400).json({
         message: "Informe e-mail e senha."
       });
@@ -32,7 +48,7 @@ router.post("/login", async (req, res) => {
         userId: user._id,
         email: user.email
       },
-      process.env.JWT_SECRET,
+      getJwtSecret(),
       {
         expiresIn: process.env.JWT_EXPIRES_IN || "1d"
       }
@@ -46,6 +62,15 @@ router.post("/login", async (req, res) => {
     });
 
   } catch (error) {
+
+    if (
+      error.name === "MongooseError" ||
+      error.name === "MongoNetworkError" ||
+      error.message?.includes("buffering timed out") ||
+      error.message?.includes("Client must be connected")
+    ) {
+      return next(error);
+    }
 
     console.error(error);
 

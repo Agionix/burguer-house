@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { getJwtSecret } from "../config/jwt.js";
 
 export function authenticateToken(req, res, next) {
 
@@ -18,7 +19,7 @@ export function authenticateToken(req, res, next) {
 
     req.user = jwt.verify(
       token,
-      process.env.JWT_SECRET
+      getJwtSecret()
     );
 
     next();

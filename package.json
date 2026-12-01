@@ -1,0 +1,16 @@
+{
+  "name": "burger-house",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "npm run build:frontend && node backend/src/server.js",
+    "build:frontend": "npm run build --workspace=burger-house-frontend",
+    "build": "npm run build:frontend",
+    "start": "node backend/src/server.js"
+  }
+}

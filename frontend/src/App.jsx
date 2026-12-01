@@ -15,13 +15,40 @@ import {
 } from "lucide-react";
 
 const API_URL =
-  import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+  import.meta.env.VITE_API_URL || "/api";
 
 const money = (value) =>
   Number(value).toLocaleString("pt-BR", {
     style: "currency",
     currency: "BRL"
   });
+
+const BASE64_IMAGE_REGEX =
+  /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i;
+
+function isValidImageInput(value) {
+  const trimmed = (value || "").trim();
+  if (!trimmed) return true;
+  if (BASE64_IMAGE_REGEX.test(trimmed)) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function getSafeImageSrc(value, fallbackIndex) {
+  const trimmed = (value || "").trim();
+  if (trimmed && isValidImageInput(trimmed)) {
+    return trimmed;
+  }
+  return `https://images.unsplash.com/photo-${
+    fallbackIndex % 2 === 0
+      ? "1568901346375-23c9450c58cd"
+      : "1550547660-d9450f859349"
+  }?auto=format&fit=crop&w=700&q=80`;
+}
 
 function App() {
 
@@ -51,11 +78,13 @@ function App() {
 
   const [saving, setSaving] = useState(false);
 
+  const [loggingIn, setLoggingIn] = useState(false);
+
   const [form, setForm] = useState({
     name: "",
     description: "",
     price: "",
-    category: "Clássicos",
+    category: "Hambúrgueres Clássicos",
     image: ""
   });
 
@@ -71,13 +100,13 @@ function App() {
         `${API_URL}/products`
       );
 
+      const data = await response.json().catch(() => null);
+
       if (!response.ok) {
-        throw new Error("Erro ao carregar produtos.");
+        throw new Error(data?.message || "Erro ao carregar produtos.");
       }
 
-      const data = await response.json();
-
-      setProducts(data);
+      setProducts(Array.isArray(data) ? data : []);
 
       setApiError("");
 
@@ -86,6 +115,7 @@ function App() {
       setProducts([]);
 
       setApiError(
+        error.message ||
         "Não foi possível conectar ao servidor. Verifique o backend."
       );
 
@@ -100,6 +130,32 @@ function App() {
   useEffect(() => {
     loadProducts();
   }, []);
+
+  // Validar sessão persistida no backend
+
+  useEffect(() => {
+    if (!token) return;
+
+    let active = true;
+
+    fetch(`${API_URL}/auth/me`, {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    })
+      .then((response) => {
+        if (active && response.status === 401) {
+          logout();
+        }
+      })
+      .catch(() => {
+        // Mantém estado local se servidor estiver momentaneamente inacessível
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   // Categorias disponíveis
 
@@ -124,6 +180,7 @@ function App() {
     event.preventDefault();
 
     setLoginError("");
+    setLoggingIn(true);
 
     try {
 
@@ -137,16 +194,16 @@ function App() {
           },
 
           body: JSON.stringify({
-            email,
+            email: email.trim(),
             password
           })
         }
       );
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        throw new Error(data.message);
+        throw new Error(data.message || "Erro ao realizar login.");
       }
 
       localStorage.setItem(
@@ -161,12 +218,17 @@ function App() {
       setAdminOpen(true);
 
       setPassword("");
+      setFormMessage("");
 
     } catch (error) {
 
       setLoginError(
         error.message || "Erro ao realizar login."
       );
+
+    } finally {
+
+      setLoggingIn(false);
 
     }
 
@@ -177,6 +239,26 @@ function App() {
   async function handleCreateProduct(event) {
 
     event.preventDefault();
+
+    const trimmedName = form.name.trim();
+    const trimmedDescription = form.description.trim();
+    const trimmedImage = form.image.trim();
+    const numericPrice = Number(form.price);
+
+    if (!trimmedName || !trimmedDescription || form.price === "") {
+      setFormMessage("Preencha todos os campos obrigatórios.");
+      return;
+    }
+
+    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+      setFormMessage("Informe um preço válido.");
+      return;
+    }
+
+    if (!isValidImageInput(trimmedImage)) {
+      setFormMessage("Informe uma URL http(s) ou imagem Base64 válida.");
+      return;
+    }
 
     setSaving(true);
 
@@ -194,11 +276,16 @@ function App() {
             Authorization: `Bearer ${token}`
           },
 
-          body: JSON.stringify(form)
+          body: JSON.stringify({
+            ...form,
+            name: trimmedName,
+            description: trimmedDescription,
+            image: trimmedImage
+          })
         }
       );
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
 
@@ -206,7 +293,7 @@ function App() {
           logout();
         }
 
-        throw new Error(data.message);
+        throw new Error(data.message || "Erro ao cadastrar produto.");
 
       }
 
@@ -214,7 +301,7 @@ function App() {
         name: "",
         description: "",
         price: "",
-        category: "Clássicos",
+        category: "Hambúrgueres Clássicos",
         image: ""
       });
 
@@ -470,14 +557,7 @@ function App() {
                   <div className="product-image">
 
                     <img
-                      src={
-                        product.image ||
-                        `https://images.unsplash.com/photo-${
-                          index % 2 === 0
-                            ? "1568901346375-23c9450c58cd"
-                            : "1550547660-d9450f859349"
-                        }?auto=format&fit=crop&w=700&q=80`
-                      }
+                      src={getSafeImageSrc(product.image, index)}
                       alt={product.name}
                     />
 
@@ -677,8 +757,9 @@ function App() {
               <button
                 className="primary-button full"
                 type="submit"
+                disabled={loggingIn}
               >
-                ENTRAR
+                {loggingIn ? "ENTRANDO..." : "ENTRAR"}
                 <ArrowRight size={17} />
               </button>
 
@@ -799,10 +880,15 @@ function App() {
                       })
                     }
                   >
-                    <option>Clássicos</option>
-                    <option>Especiais</option>
-                    <option>Veggie</option>
-                    <option>Acompanhamentos</option>
+                    <option>Entradas e Porções</option>
+                    <option>Hambúrgueres Clássicos</option>
+                    <option>Hambúrgueres Especiais</option>
+                    <option>Frango e Alternativos</option>
+                    <option>Vegetarianos e Veganos</option>
+                    <option>Menu Kids</option>
+                    <option>Combos</option>
+                    <option>Molhos Extras</option>
+                    <option>Adicionais (Extras)</option>
                     <option>Bebidas</option>
                     <option>Sobremesas</option>
                   </select>
@@ -815,7 +901,7 @@ function App() {
                 URL da imagem (opcional)
 
                 <input
-                  type="url"
+                  type="text"
                   value={form.image}
                   onChange={event =>
                     setForm({
